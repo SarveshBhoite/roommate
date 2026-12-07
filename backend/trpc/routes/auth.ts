@@ -128,6 +128,36 @@ export const authRouter = createTRPCRouter({
     return user;
   }),
 
+  refreshToken: protectedProcedure.mutation(async ({ ctx }) => {
+    const user = await User.findById(ctx.user.userId).select('-password');
+    if (!user) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'User not found',
+      });
+    }
+
+    const token = signToken({
+      userId: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      roomId: user.roomId?.toString(),
+    });
+
+    return {
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        roomId: user.roomId,
+        isOptedIn: user.isOptedIn,
+      },
+    };
+  }),
+
   savePushToken: protectedProcedure
     .input(z.object({ token: z.string() }))
     .mutation(async ({ input, ctx }) => {

@@ -11,7 +11,7 @@ export interface JWTPayload {
 
 export function signToken(payload: JWTPayload): string {
   return jwt.sign(payload, JWT_SECRET, {
-    expiresIn: '30d',
+    expiresIn: '365d',
   });
 }
 

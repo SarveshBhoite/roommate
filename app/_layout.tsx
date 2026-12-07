@@ -1,7 +1,7 @@
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, useEffect } from 'react';
+import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
+import { useState, useEffect, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { trpc, trpcClient } from '@/lib/trpc';
 import { AuthProvider, useAuth } from '@/contexts/auth-context';
@@ -69,10 +69,37 @@ async function registerForPushNotificationsAsync() {
   }
 }
 
+let globalLogoutHandler: (() => void) | null = null;
+
 function RootLayoutNav() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, login, logout } = useAuth();
   const savePushToken = trpc.auth.savePushToken.useMutation();
+  const refreshTokenMutation = trpc.auth.refreshToken.useMutation();
+  const hasRefreshed = useRef(false);
   const router = useRouter();
+
+  useEffect(() => {
+    globalLogoutHandler = logout;
+    return () => {
+      globalLogoutHandler = null;
+    };
+  }, [logout]);
+
+  useEffect(() => {
+    if (isAuthenticated && user && !hasRefreshed.current) {
+      hasRefreshed.current = true;
+      refreshTokenMutation.mutate(undefined, {
+        onSuccess: (data: any) => {
+          if (data?.token && data?.user) {
+            login(data.token, data.user);
+          }
+        },
+      });
+    }
+    if (!isAuthenticated) {
+      hasRefreshed.current = false;
+    }
+  }, [isAuthenticated, user]);
 
   useEffect(() => {
     if (isAuthenticated && user) {
@@ -111,7 +138,17 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(() => {
+    const handleAuthError = (error: any) => {
+      if (error?.data?.code === 'UNAUTHORIZED' || error?.message === 'Not authenticated') {
+        globalLogoutHandler?.();
+      }
+    };
+    return new QueryClient({
+      queryCache: new QueryCache({ onError: handleAuthError }),
+      mutationCache: new MutationCache({ onError: handleAuthError }),
+    });
+  });
 
   useEffect(() => {
     const prepare = async () => {
